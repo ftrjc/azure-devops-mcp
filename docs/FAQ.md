@@ -14,10 +14,10 @@ No, you can connect to only one organization at a time. However, you can switch 
 
 Currently, you need to fetch the list of projects so the LLM has context about the project name or ID. We plan to improve this experience in the future by leveraging prompts. In the meantime, you can set a default project name in your `copilot-instructions.md` file.
 
-## Are PAT's supported?
+## Are PATs supported?
 
-Sorry, PAT's are currently not supported in this local MCP Sever.
+Yes. When using the HTTP transport, you can pass an Azure DevOps Personal Access Token (PAT) via the `Authorization` header. Use either `Authorization: Token <PAT>` (recommended) or a Basic header where the username is empty and the password is the PAT (the server will normalize it). For stdio mode, the server uses OAuth/AzCLI/env credentials instead.
 
 ## Is there a remote supported version of the MCP Server?
 
-At this time, only the local version of the MCP Server is supported.
+Yes. In addition to stdio, the server supports Streamable HTTP and SSE transports. Start the server with `--transport streamable-http` to expose `POST /mcp` and `GET /sse` endpoints. The SSE endpoint (`GET /sse`) stays open and streams server-sent events as required by the MCP spec. Use `--allowedHost` and `--allowedOrigin` as needed for security.

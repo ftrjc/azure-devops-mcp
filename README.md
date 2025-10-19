@@ -148,6 +148,184 @@ Interact with these Azure DevOps services:
 
 For the best experience, use Visual Studio Code and GitHub Copilot. See the [getting started documentation](./docs/GETTINGSTARTED.md) to use our MCP Server with other tools such as Visual Studio 2022, Claude Code, and Cursor.
 
+### Client connection examples (stdio, HTTP, SSE)
+
+> Tip: For remote use, prefer the Streamable HTTP transport. For local editor integrations, stdio is simplest.
+
+- Cursor (.cursor/mcp.json, stdio):
+
+```json
+{
+  "mcpServers": {
+    "ado": {
+      "command": "npx",
+      "args": ["-y", "@azure-devops/mcp", "{Contoso}"]
+    }
+  }
+}
+```
+
+Custom base URL (on-prem/Azure DevOps Server):
+
+```json
+{
+  "mcpServers": {
+    "ado": {
+      "command": "npx",
+      "args": ["-y", "@azure-devops/mcp", "{Contoso}", "-b", "https://tfs.company.com"]
+    }
+  }
+}
+```
+
+- MCP Inspector (HTTP):
+
+```bash
+# Start the server (HTTP)
+node dist/index.js Contoso --transport streamable-http --bind 127.0.0.1 --allowedHost 127.0.0.1
+
+# In another terminal
+npx @modelcontextprotocol/inspector http://127.0.0.1:3000/mcp
+```
+
+- VS Code (stdio):
+
+```json
+{
+  "servers": {
+    "ado": { "type": "stdio", "command": "npx", "args": ["-y", "@azure-devops/mcp", "${input:ado_org}"] }
+  }
+}
+```
+
+With custom base URL:
+
+```json
+{
+  "servers": {
+    "ado": { "type": "stdio", "command": "npx", "args": ["-y", "@azure-devops/mcp", "${input:ado_org}", "-b", "https://tfs.company.com"] }
+  }
+}
+```
+
+- VS Code (HTTP):
+
+```json
+{
+  "servers": {
+    "ado": { "type": "http", "url": "http://127.0.0.1:3000/mcp" }
+  }
+}
+```
+
+- Claude Code (stdio):
+
+```bash
+claude mcp add azure-devops -- npx -y @azure-devops/mcp Contoso
+```
+
+### Auth and headers
+
+- Authorization: If the client sends an `Authorization` header, the server will use it (PAT/Bearer/Basic). Otherwise it falls back to the server’s token.
+- Optional headers you can send for context: `x-azure-org`, `x-azure-project`, `x-mcp-domain`, `x-mcp-environment`.
+- Logging: set `MCP_LOG_LEVEL=verbose` to increase server logs.
+
+#### x-* headers quick reference
+
+- `x-azure-org`: Azure DevOps organization hint (e.g., `contoso`).
+- `x-azure-project`: Project hint to scope default operations.
+- `x-mcp-domain`: Logical domain/environment tag surfaced to logs.
+- `x-mcp-environment`: Environment tag (e.g., `dev`, `prod`) surfaced to logs.
+- `Authorization`: PAT/Bearer/Basic; if present it is used directly.
+
+> Note: These headers are advisory today and primarily affect logging and default scoping. Tools still take explicit parameters and will function without them.
+
+HTTP config example using all headers:
+
+```json
+{
+  "mcpServers": {
+    "ado-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {
+        "Authorization": "Token YOUR_PAT_TOKEN_HERE",
+        "x-azure-org": "Contoso",
+        "x-azure-project": "MyProject",
+        "x-mcp-domain": "eng",
+        "x-mcp-environment": "dev"
+      }
+    }
+  }
+}
+```
+
+### Multi-org usage (single server instance)
+
+- Start the server once with a default org and base URL (optional):
+
+```bash
+npx -y @azure-devops/mcp Contoso -b https://dev.azure.com --transport streamable-http --bind 127.0.0.1 --allowedHost 127.0.0.1
+```
+
+- Each tool now accepts an optional `org` parameter. If omitted, the startup org is used.
+- If your client sends `Authorization` on each call (e.g., `Authorization: Token <PAT>`), that credential is used per call.
+
+Example tool inputs (conceptual):
+
+```json
+{
+  "tool": "core_list_projects",
+  "args": { "org": "OtherOrg" }
+}
+```
+
+```json
+{
+  "tool": "repo_list_repos_by_project",
+  "args": { "org": "Contoso", "project": "MyProject" }
+}
+```
+
+### Security for HTTP/SSE
+
+- DNS rebinding protection is enabled. Configure `--allowedHost` and `--allowedOrigin` as needed.
+- CORS exposes `mcp-session-id` header for browser-based clients.
+- By default the server binds to `127.0.0.1`. Use `--bind` to change.
+
+#### Health checks (SSE)
+
+- The server exposes `GET /sse` which returns 200 and sets `Content-Type: text/event-stream`.
+- The connection remains open and streams SSE messages in the MCP format, for example:
+
+  ```
+  event: message
+  data: { "jsonrpc": "2.0", "method": "something", "params": { } }
+  ```
+
+- Some clients (like Cursor) probe this endpoint for health by ensuring the connection stays open.
+
+#### Cursor (HTTP transport)
+
+Add an additional server entry that points to the local HTTP endpoint. Start the server separately with `--transport streamable-http`.
+
+```json
+{
+  "mcpServers": {
+    "ado-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp"
+    }
+  }
+}
+```
+
+Start server:
+
+```bash
+node dist/index.js Contoso --transport streamable-http --bind 127.0.0.1 --allowedHost 127.0.0.1
+```
+
 ### Prerequisites
 
 1. Install [VS Code](https://code.visualstudio.com/download) or [VS Code Insiders](https://code.visualstudio.com/insiders)
@@ -187,6 +365,23 @@ In your project, add a `.vscode\mcp.json` file with the following content:
       "type": "stdio",
       "command": "npx",
       "args": ["-y", "@azure-devops/mcp", "${input:ado_org}"]
+    }
+  }
+}
+```
+
+To target Azure DevOps Server/on-prem, add the `-b` flag:
+
+```json
+{
+  "inputs": [
+    { "id": "ado_org", "type": "promptString", "description": "Azure DevOps organization name  (e.g. 'contoso')" }
+  ],
+  "servers": {
+    "ado": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@azure-devops/mcp", "${input:ado_org}", "-b", "https://tfs.company.com"]
     }
   }
 }
@@ -254,6 +449,27 @@ For example, use `"-d", "core", "work", "work-items"` to load only Work Item rel
   }
 }
 ```
+
+With custom base URL and filtered domains:
+
+```json
+{
+  "inputs": [
+    { "id": "ado_org", "type": "promptString", "description": "Azure DevOps organization name  (e.g. 'contoso')" }
+  ],
+  "servers": {
+    "ado_with_filtered_domains": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@azure-devops/mcp", "${input:ado_org}", "-b", "https://tfs.company.com", "-d", "core", "work", "work-items"]
+    }
+  }
+}
+```
+
+Notes:
+- `-b, --baseUrl`: Set the Azure DevOps base URL. Defaults to `https://dev.azure.com`.
+- Tenant discovery is only attempted for `dev.azure.com`.
 
 Domains that are available are: `core`, `work`, `work-items`, `search`, `test-plans`, `repositories`, `wiki`, `pipelines`, `advanced-security`
 

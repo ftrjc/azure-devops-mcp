@@ -255,16 +255,83 @@ Save the file, and when Cursor detects the MCP Server, click **Enable**.
 
 ![enable mcp server from cursor](../docs/media/enable-mcp-server-from-cursor.png)
 
-#### Start the Azure DevOps MCP Server
+#### Cursor over HTTP (optional)
 
-Open the terminal and start the MCP Server with:
+Alternatively, add an HTTP entry that points to a locally running Streamable HTTP endpoint.
 
-```bash
-npx -y @azure-devops/mcp {Contoso}
+```json
+{
+  "mcpServers": {
+    "ado-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp"
+    }
+  }
+}
 ```
 
-Replace `Contoso` with your Azure DevOps organization.
+Start the server separately:
+
+```bash
+node dist/index.js Contoso --transport streamable-http --bind 127.0.0.1 --allowedHost 127.0.0.1
+```
 
 You can now use the Azure DevOps MCP Server tools directly in chat.
 
 📽️ [Azure DevOps MCP Server: Getting started with Cursor](https://youtu.be/550VPTnjYRg)
+
+### Multi-org usage (single server instance)
+
+- Start the server once with a default org and base URL:
+
+```bash
+node dist/index.js Contoso -b https://dev.azure.com --transport streamable-http --bind 127.0.0.1 --allowedHost 127.0.0.1
+```
+
+- Cursor HTTP config with PAT header per call:
+
+```json
+{
+  "mcpServers": {
+    "ado-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {
+        "Authorization": "Token YOUR_PAT_TOKEN_HERE"
+      }
+    }
+  }
+}
+```
+
+- Each tool accepts an optional `org` argument. If omitted, the startup org is used.
+
+Examples (conceptual):
+
+```json
+{ "tool": "core_list_projects", "args": { "org": "OtherOrg" } }
+```
+
+```json
+{ "tool": "repo_list_repos_by_project", "args": { "org": "Contoso", "project": "MyProject" } }
+```
+
+HTTP config example using all headers:
+
+```json
+{
+  "mcpServers": {
+    "ado-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {
+        "Authorization": "Token YOUR_PAT_TOKEN_HERE",
+        "x-azure-org": "Contoso",
+        "x-azure-project": "MyProject",
+        "x-mcp-domain": "eng",
+        "x-mcp-environment": "dev"
+      }
+    }
+  }
+}
+```
