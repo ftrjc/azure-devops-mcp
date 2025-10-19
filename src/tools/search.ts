@@ -6,7 +6,7 @@ import { WebApi } from "azure-devops-node-api";
 import { IGitApi } from "azure-devops-node-api/GitApi.js";
 import { z } from "zod";
 import { apiVersion } from "../utils.js";
-import { orgName } from "../index.js";
+import { isAzureCloud, baseUrl } from "../index.js";
 import { VersionControlRecursionType } from "azure-devops-node-api/interfaces/GitInterfaces.js";
 import { GitItem } from "azure-devops-node-api/interfaces/GitInterfaces.js";
 
@@ -16,11 +16,12 @@ const SEARCH_TOOLS = {
   search_workitem: "search_workitem",
 };
 
-function configureSearchTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string) {
+function configureSearchTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: (org?: string) => Promise<WebApi>, userAgentProvider: () => string, authHeaderProvider: (req?: unknown) => Promise<string>) {
   server.tool(
     SEARCH_TOOLS.search_code,
     "Search Azure DevOps Repositories for a given search text",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       searchText: z.string().describe("Keywords to search for in code repositories"),
       project: z.array(z.string()).optional().describe("Filter by projects"),
       repository: z.array(z.string()).optional().describe("Filter by repositories"),
@@ -30,10 +31,11 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
       skip: z.number().default(0).describe("Number of results to skip"),
       top: z.number().default(5).describe("Maximum number of results to return"),
     },
-    async ({ searchText, project, repository, path, branch, includeFacets, skip, top }) => {
-      const accessToken = await tokenProvider();
-      const connection = await connectionProvider();
-      const url = `https://almsearch.dev.azure.com/${orgName}/_apis/search/codesearchresults?api-version=${apiVersion}`;
+    async ({ org, searchText, project, repository, path, branch, includeFacets, skip, top }) => {
+      const connection = await connectionProvider(org);
+      const resolvedOrg = connection.serverUrl.split("/")[3];
+      const searchHost = isAzureCloud ? `https://almsearch.dev.azure.com` : `${baseUrl}`;
+      const url = `${searchHost}/${resolvedOrg}/_apis/search/codesearchresults?api-version=${apiVersion}`;
 
       const requestBody: Record<string, unknown> = {
         searchText,
@@ -56,7 +58,7 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${accessToken}`,
+          "Authorization": await authHeaderProvider(),
           "User-Agent": userAgentProvider(),
         },
         body: JSON.stringify(requestBody),
@@ -82,6 +84,7 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
     SEARCH_TOOLS.search_wiki,
     "Search Azure DevOps Wiki for a given search text",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       searchText: z.string().describe("Keywords to search for wiki pages"),
       project: z.array(z.string()).optional().describe("Filter by projects"),
       wiki: z.array(z.string()).optional().describe("Filter by wiki names"),
@@ -89,9 +92,11 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
       skip: z.number().default(0).describe("Number of results to skip"),
       top: z.number().default(10).describe("Maximum number of results to return"),
     },
-    async ({ searchText, project, wiki, includeFacets, skip, top }) => {
-      const accessToken = await tokenProvider();
-      const url = `https://almsearch.dev.azure.com/${orgName}/_apis/search/wikisearchresults?api-version=${apiVersion}`;
+    async ({ org, searchText, project, wiki, includeFacets, skip, top }) => {
+      const connection = await connectionProvider(org);
+      const resolvedOrg = connection.serverUrl.split("/")[3];
+      const searchHost = isAzureCloud ? `https://almsearch.dev.azure.com` : `${baseUrl}`;
+      const url = `${searchHost}/${resolvedOrg}/_apis/search/wikisearchresults?api-version=${apiVersion}`;
 
       const requestBody: Record<string, unknown> = {
         searchText,
@@ -112,7 +117,7 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${accessToken}`,
+          "Authorization": await authHeaderProvider(),
           "User-Agent": userAgentProvider(),
         },
         body: JSON.stringify(requestBody),
@@ -133,6 +138,7 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
     SEARCH_TOOLS.search_workitem,
     "Get Azure DevOps Work Item search results for a given search text",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       searchText: z.string().describe("Search text to find in work items"),
       project: z.array(z.string()).optional().describe("Filter by projects"),
       areaPath: z.array(z.string()).optional().describe("Filter by area paths"),
@@ -143,9 +149,11 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
       skip: z.number().default(0).describe("Number of results to skip for pagination"),
       top: z.number().default(10).describe("Number of results to return"),
     },
-    async ({ searchText, project, areaPath, workItemType, state, assignedTo, includeFacets, skip, top }) => {
-      const accessToken = await tokenProvider();
-      const url = `https://almsearch.dev.azure.com/${orgName}/_apis/search/workitemsearchresults?api-version=${apiVersion}`;
+    async ({ org, searchText, project, areaPath, workItemType, state, assignedTo, includeFacets, skip, top }) => {
+      const connection = await connectionProvider(org);
+      const resolvedOrg = connection.serverUrl.split("/")[3];
+      const searchHost = isAzureCloud ? `https://almsearch.dev.azure.com` : `${baseUrl}`;
+      const url = `${searchHost}/${resolvedOrg}/_apis/search/workitemsearchresults?api-version=${apiVersion}`;
 
       const requestBody: Record<string, unknown> = {
         searchText,
@@ -169,7 +177,7 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${accessToken}`,
+          "Authorization": await authHeaderProvider(),
           "User-Agent": userAgentProvider(),
         },
         body: JSON.stringify(requestBody),

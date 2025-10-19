@@ -31,11 +31,20 @@ async function getCurrentUserDetails(tokenProvider: () => Promise<string>, conne
 /**
  * Searches for identities using Azure DevOps Identity API
  */
-async function searchIdentities(identity: string, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string): Promise<IdentitiesResponse> {
-  const token = await tokenProvider();
+async function searchIdentities(identity: string, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string, authHeaderProvider?: (req?: unknown) => Promise<string>): Promise<IdentitiesResponse> {
+  // Prefer incoming Authorization header if provided (PAT/Basic/Bearer)
+  let authHeader = typeof authHeaderProvider === "function" ? await authHeaderProvider().catch(() => undefined) : undefined;
+  if (!authHeader) {
+    const token = await tokenProvider();
+    authHeader = `Bearer ${token}`;
+  }
   const connection = await connectionProvider();
   const orgName = connection.serverUrl.split("/")[3];
-  const baseUrl = `https://vssps.dev.azure.com/${orgName}/_apis/identities`;
+  // Identity API host differs in cloud. For non-cloud bases, use the same base.
+  const identitiesHost = connection.serverUrl.includes("dev.azure.com")
+    ? `https://vssps.dev.azure.com/${orgName}`
+    : connection.serverUrl;
+  const baseUrl = `${identitiesHost.replace(/\/+$/, "")}/_apis/identities`;
 
   const params = new URLSearchParams({
     "api-version": apiVersion,
@@ -45,7 +54,7 @@ async function searchIdentities(identity: string, tokenProvider: () => Promise<s
 
   const response = await fetch(`${baseUrl}?${params}`, {
     headers: {
-      "Authorization": `Bearer ${token}`,
+      "Authorization": authHeader,
       "Content-Type": "application/json",
       "User-Agent": userAgentProvider(),
     },

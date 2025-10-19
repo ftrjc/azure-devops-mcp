@@ -12,18 +12,19 @@ const WORK_TOOLS = {
   assign_iterations: "work_assign_iterations",
 };
 
-function configureWorkTools(server: McpServer, _: () => Promise<string>, connectionProvider: () => Promise<WebApi>) {
+function configureWorkTools(server: McpServer, _: () => Promise<string>, connectionProvider: (org?: string) => Promise<WebApi>) {
   server.tool(
     WORK_TOOLS.list_team_iterations,
     "Retrieve a list of iterations for a specific team in a project.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       team: z.string().describe("The name or ID of the Azure DevOps team."),
       timeframe: z.enum(["current"]).optional().describe("The timeframe for which to retrieve iterations. Currently, only 'current' is supported."),
     },
-    async ({ project, team, timeframe }) => {
+    async ({ org, project, team, timeframe }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const workApi = await connection.getWorkApi();
         const iterations = await workApi.getTeamIterations({ project, team }, timeframe);
 
@@ -49,6 +50,7 @@ function configureWorkTools(server: McpServer, _: () => Promise<string>, connect
     WORK_TOOLS.create_iterations,
     "Create new iterations in a specified Azure DevOps project.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       iterations: z
         .array(
@@ -60,9 +62,9 @@ function configureWorkTools(server: McpServer, _: () => Promise<string>, connect
         )
         .describe("An array of iterations to create. Each iteration must have a name and can optionally have start and finish dates in ISO format."),
     },
-    async ({ project, iterations }) => {
+    async ({ org, project, iterations }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const workItemTrackingApi = await connection.getWorkItemTrackingApi();
         const results = [];
 
@@ -107,6 +109,7 @@ function configureWorkTools(server: McpServer, _: () => Promise<string>, connect
     WORK_TOOLS.assign_iterations,
     "Assign existing iterations to a specific team in a project.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       team: z.string().describe("The name or ID of the Azure DevOps team."),
       iterations: z
@@ -118,9 +121,9 @@ function configureWorkTools(server: McpServer, _: () => Promise<string>, connect
         )
         .describe("An array of iterations to assign. Each iteration must have an identifier and a path."),
     },
-    async ({ project, team, iterations }) => {
+    async ({ org, project, team, iterations }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const workApi = await connection.getWorkApi();
         const teamContext = { project, team };
         const results = [];

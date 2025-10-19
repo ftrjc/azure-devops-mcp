@@ -12,11 +12,12 @@ const ADVSEC_TOOLS = {
   get_alert_details: "advsec_get_alert_details",
 };
 
-function configureAdvSecTools(server: McpServer, _: () => Promise<string>, connectionProvider: () => Promise<WebApi>) {
+function configureAdvSecTools(server: McpServer, _: () => Promise<string>, connectionProvider: (org?: string) => Promise<WebApi>) {
   server.tool(
     ADVSEC_TOOLS.get_alerts,
     "Retrieve Advanced Security alerts for a repository.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       repository: z.string().describe("The name or ID of the repository to get alerts for."),
       alertType: z
@@ -49,9 +50,9 @@ function configureAdvSecTools(server: McpServer, _: () => Promise<string>, conne
       orderBy: z.enum(["id", "firstSeen", "lastSeen", "fixedOn", "severity"]).optional().default("severity").describe("Order results by specified field. Defaults to 'severity'."),
       continuationToken: z.string().optional().describe("Continuation token for pagination."),
     },
-    async ({ project, repository, alertType, states, severities, ruleId, ruleName, toolName, ref, onlyDefaultBranch, confidenceLevels, validity, top, orderBy, continuationToken }) => {
+    async ({ org, project, repository, alertType, states, severities, ruleId, ruleName, toolName, ref, onlyDefaultBranch, confidenceLevels, validity, top, orderBy, continuationToken }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const alertApi = await connection.getAlertApi();
 
         const isSecretAlert = !alertType || alertType.toLowerCase() === "secret";
@@ -101,14 +102,15 @@ function configureAdvSecTools(server: McpServer, _: () => Promise<string>, conne
     ADVSEC_TOOLS.get_alert_details,
     "Get detailed information about a specific Advanced Security alert.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       repository: z.string().describe("The name or ID of the repository containing the alert."),
       alertId: z.number().describe("The ID of the alert to retrieve details for."),
       ref: z.string().optional().describe("Git reference (branch) to filter the alert."),
     },
-    async ({ project, repository, alertId, ref }) => {
+    async ({ org, project, repository, alertId, ref }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const alertApi = await connection.getAlertApi();
 
         const result = await alertApi.getAlert(

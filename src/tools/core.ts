@@ -20,19 +20,20 @@ function filterProjectsByName(projects: ProjectInfo[], projectNameFilter: string
   return projects.filter((project) => project.name?.toLowerCase().includes(lowerCaseFilter));
 }
 
-function configureCoreTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string) {
+function configureCoreTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: (org?: string) => Promise<WebApi>, userAgentProvider: () => string, authHeaderProvider?: (req?: unknown) => Promise<string>) {
   server.tool(
     CORE_TOOLS.list_project_teams,
     "Retrieve a list of teams for the specified Azure DevOps project.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       mine: z.boolean().optional().describe("If true, only return teams that the authenticated user is a member of."),
       top: z.number().optional().describe("The maximum number of teams to return. Defaults to 100."),
       skip: z.number().optional().describe("The number of teams to skip for pagination. Defaults to 0."),
     },
-    async ({ project, mine, top, skip }) => {
+    async ({ org, project, mine, top, skip }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const coreApi = await connection.getCoreApi();
         const teams = await coreApi.getTeams(project, mine, top, skip, false);
 
@@ -58,15 +59,16 @@ function configureCoreTools(server: McpServer, tokenProvider: () => Promise<stri
     CORE_TOOLS.list_projects,
     "Retrieve a list of projects in your Azure DevOps organization.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       stateFilter: z.enum(["all", "wellFormed", "createPending", "deleted"]).default("wellFormed").describe("Filter projects by their state. Defaults to 'wellFormed'."),
       top: z.number().optional().describe("The maximum number of projects to return. Defaults to 100."),
       skip: z.number().optional().describe("The number of projects to skip for pagination. Defaults to 0."),
       continuationToken: z.number().optional().describe("Continuation token for pagination. Used to fetch the next set of results if available."),
       projectNameFilter: z.string().optional().describe("Filter projects by name. Supports partial matches."),
     },
-    async ({ stateFilter, top, skip, continuationToken, projectNameFilter }) => {
+    async ({ org, stateFilter, top, skip, continuationToken, projectNameFilter }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const coreApi = await connection.getCoreApi();
         const projects = await coreApi.getProjects(stateFilter, top, skip, continuationToken, false);
 
@@ -94,11 +96,13 @@ function configureCoreTools(server: McpServer, tokenProvider: () => Promise<stri
     CORE_TOOLS.get_identity_ids,
     "Retrieve Azure DevOps identity IDs for a provided search filter.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       searchFilter: z.string().describe("Search filter (unique name, display name, email) to retrieve identity IDs for."),
     },
-    async ({ searchFilter }) => {
+    async ({ org, searchFilter }) => {
       try {
-        const identities = await searchIdentities(searchFilter, tokenProvider, connectionProvider, userAgentProvider);
+        const scopedProvider = (async () => connectionProvider(org)) as unknown as () => Promise<WebApi>;
+        const identities = await searchIdentities(searchFilter, tokenProvider, scopedProvider, userAgentProvider, authHeaderProvider);
 
         if (!identities || identities.value?.length === 0) {
           return { content: [{ type: "text", text: "No identities found" }], isError: true };

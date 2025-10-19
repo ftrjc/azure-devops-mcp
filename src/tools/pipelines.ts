@@ -22,11 +22,22 @@ const PIPELINE_TOOLS = {
   pipelines_run_pipeline: "pipelines_run_pipeline",
 };
 
-function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string) {
+function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: (org?: string) => Promise<WebApi>, userAgentProvider: () => string, authHeaderProvider?: (req?: unknown) => Promise<string>) {
+  const getAuthHeader = async () => {
+    if (authHeaderProvider) {
+      try {
+        return await authHeaderProvider();
+      } catch {
+        // fall through to bearer from token provider
+      }
+    }
+    return `Bearer ${await tokenProvider()}`;
+  };
   server.tool(
     PIPELINE_TOOLS.pipelines_get_build_definitions,
     "Retrieves a list of build definitions for a given project.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to get build definitions for"),
       repositoryId: z.string().optional().describe("Repository ID to filter build definitions"),
       repositoryType: z.enum(["TfsGit", "GitHub", "BitbucketCloud"]).optional().describe("Type of repository to filter build definitions"),
@@ -49,6 +60,7 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
       yamlFilename: z.string().optional().describe("YAML filename to filter build definitions"),
     },
     async ({
+      org,
       project,
       repositoryId,
       repositoryType,
@@ -67,7 +79,7 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
       processType,
       yamlFilename,
     }) => {
-      const connection = await connectionProvider();
+      const connection = await connectionProvider(org);
       const buildApi = await connection.getBuildApi();
       const buildDefinitions = await buildApi.getDefinitions(
         project,
@@ -99,11 +111,12 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
     PIPELINE_TOOLS.pipelines_get_build_definition_revisions,
     "Retrieves a list of revisions for a specific build definition.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to get the build definition revisions for"),
       definitionId: z.number().describe("ID of the build definition to get revisions for"),
     },
-    async ({ project, definitionId }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, definitionId }) => {
+      const connection = await connectionProvider(org);
       const buildApi = await connection.getBuildApi();
       const revisions = await buildApi.getDefinitionRevisions(project, definitionId);
 
@@ -117,6 +130,7 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
     PIPELINE_TOOLS.pipelines_get_builds,
     "Retrieves a list of builds for a given project.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to get builds for"),
       definitions: z.array(z.number()).optional().describe("Array of build definition IDs to filter builds"),
       queues: z.array(z.number()).optional().describe("Array of queue IDs to filter builds"),
@@ -144,6 +158,7 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
       repositoryType: z.enum(["TfsGit", "GitHub", "BitbucketCloud"]).optional().describe("Type of repository to filter builds"),
     },
     async ({
+      org,
       project,
       definitions,
       queues,
@@ -166,7 +181,7 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
       repositoryId,
       repositoryType,
     }) => {
-      const connection = await connectionProvider();
+      const connection = await connectionProvider(org);
       const buildApi = await connection.getBuildApi();
       const builds = await buildApi.getBuilds(
         project,
@@ -202,11 +217,12 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
     PIPELINE_TOOLS.pipelines_get_build_log,
     "Retrieves the logs for a specific build.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to get the build log for"),
       buildId: z.number().describe("ID of the build to get the log for"),
     },
-    async ({ project, buildId }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, buildId }) => {
+      const connection = await connectionProvider(org);
       const buildApi = await connection.getBuildApi();
       const logs = await buildApi.getBuildLogs(project, buildId);
 
@@ -220,14 +236,15 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
     PIPELINE_TOOLS.pipelines_get_build_log_by_id,
     "Get a specific build log by log ID.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to get the build log for"),
       buildId: z.number().describe("ID of the build to get the log for"),
       logId: z.number().describe("ID of the log to retrieve"),
       startLine: z.number().optional().describe("Starting line number for the log content, defaults to 0"),
       endLine: z.number().optional().describe("Ending line number for the log content, defaults to the end of the log"),
     },
-    async ({ project, buildId, logId, startLine, endLine }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, buildId, logId, startLine, endLine }) => {
+      const connection = await connectionProvider(org);
       const buildApi = await connection.getBuildApi();
       const logLines = await buildApi.getBuildLogLines(project, buildId, logId, startLine, endLine);
 
@@ -241,14 +258,15 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
     PIPELINE_TOOLS.pipelines_get_build_changes,
     "Get the changes associated with a specific build.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to get the build changes for"),
       buildId: z.number().describe("ID of the build to get changes for"),
       continuationToken: z.string().optional().describe("Continuation token for pagination"),
       top: z.number().default(100).describe("Number of changes to retrieve, defaults to 100"),
       includeSourceChange: z.boolean().optional().describe("Whether to include source changes in the results, defaults to false"),
     },
-    async ({ project, buildId, continuationToken, top, includeSourceChange }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, buildId, continuationToken, top, includeSourceChange }) => {
+      const connection = await connectionProvider(org);
       const buildApi = await connection.getBuildApi();
       const changes = await buildApi.getBuildChanges(project, buildId, continuationToken, top, includeSourceChange);
 
@@ -262,12 +280,13 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
     PIPELINE_TOOLS.pipelines_get_run,
     "Gets a run for a particular pipeline.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to run the build in"),
       pipelineId: z.number().describe("ID of the pipeline to run"),
       runId: z.number().describe("ID of the run to get"),
     },
-    async ({ project, pipelineId, runId }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, pipelineId, runId }) => {
+      const connection = await connectionProvider(org);
       const pipelinesApi = await connection.getPipelinesApi();
       const pipelineRun = await pipelinesApi.getRun(project, pipelineId, runId);
 
@@ -281,11 +300,12 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
     PIPELINE_TOOLS.pipelines_list_runs,
     "Gets top 10000 runs for a particular pipeline.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to run the build in"),
       pipelineId: z.number().describe("ID of the pipeline to run"),
     },
-    async ({ project, pipelineId }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, pipelineId }) => {
+      const connection = await connectionProvider(org);
       const pipelinesApi = await connection.getPipelinesApi();
       const pipelineRuns = await pipelinesApi.listRuns(project, pipelineId);
 
@@ -349,6 +369,7 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
     PIPELINE_TOOLS.pipelines_run_pipeline,
     "Starts a new run of a pipeline.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to run the build in"),
       pipelineId: z.number().describe("ID of the pipeline to run"),
       pipelineVersion: z.number().optional().describe("Version of the pipeline to run. If not provided, the latest version will be used."),
@@ -359,12 +380,12 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
       variables: z.record(z.string(), variableSchema).optional().describe("A dictionary of variables to pass to the pipeline."),
       yamlOverride: z.string().optional().describe("YAML override for the pipeline run."),
     },
-    async ({ project, pipelineId, pipelineVersion, previewRun, resources, stagesToSkip, templateParameters, variables, yamlOverride }) => {
+    async ({ org, project, pipelineId, pipelineVersion, previewRun, resources, stagesToSkip, templateParameters, variables, yamlOverride }) => {
       if (!previewRun && yamlOverride) {
         throw new Error("Parameter 'yamlOverride' can only be specified together with parameter 'previewRun'.");
       }
 
-      const connection = await connectionProvider();
+      const connection = await connectionProvider(org);
       const pipelinesApi = await connection.getPipelinesApi();
       const runRequest = {
         previewRun: previewRun,
@@ -394,11 +415,12 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
     PIPELINE_TOOLS.pipelines_get_build_status,
     "Fetches the status of a specific build.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to get the build status for"),
       buildId: z.number().describe("ID of the build to get the status for"),
     },
-    async ({ project, buildId }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, buildId }) => {
+      const connection = await connectionProvider(org);
       const buildApi = await connection.getBuildApi();
       const build = await buildApi.getBuildReport(project, buildId);
 
@@ -412,13 +434,14 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
     PIPELINE_TOOLS.pipelines_update_build_stage,
     "Updates the stage of a specific build.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project ID or name to update the build stage for"),
       buildId: z.number().describe("ID of the build to update"),
       stageName: z.string().describe("Name of the stage to update"),
       status: z.enum(getEnumKeys(StageUpdateType) as [string, ...string[]]).describe("New status for the stage"),
       forceRetryAllJobs: z.boolean().default(false).describe("Whether to force retry all jobs in the stage."),
     },
-    async ({ project, buildId, stageName, status, forceRetryAllJobs }) => {
+    async ({ org, project, buildId, stageName, status, forceRetryAllJobs }) => {
       const connection = await connectionProvider();
       const orgUrl = connection.serverUrl;
       const endpoint = `${orgUrl}/${project}/_apis/build/builds/${buildId}/stages/${stageName}?api-version=${apiVersion}`;
@@ -433,7 +456,7 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`,
+          "Authorization": await getAuthHeader(),
           "User-Agent": userAgentProvider(),
         },
         body: JSON.stringify(body),

@@ -130,11 +130,12 @@ function trimPullRequest(pr: GitPullRequest, includeDescription = false) {
   };
 }
 
-function configureRepoTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string) {
+function configureRepoTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: (org?: string) => Promise<WebApi>, userAgentProvider: () => string, _authHeaderProvider?: (req?: unknown) => Promise<string>) {
   server.tool(
     REPO_TOOLS.create_pull_request,
     "Create a new pull request.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the pull request will be created."),
       sourceRefName: z.string().describe("The source branch name for the pull request, e.g., 'refs/heads/feature-branch'."),
       targetRefName: z.string().describe("The target branch name for the pull request, e.g., 'refs/heads/main'."),
@@ -144,8 +145,8 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       workItems: z.string().optional().describe("Work item IDs to associate with the pull request, space-separated."),
       forkSourceRepositoryId: z.string().optional().describe("The ID of the fork repository that the pull request originates from. Optional, used when creating a pull request from a fork."),
     },
-    async ({ repositoryId, sourceRefName, targetRefName, title, description, isDraft, workItems, forkSourceRepositoryId }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, sourceRefName, targetRefName, title, description, isDraft, workItems, forkSourceRepositoryId }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
       const workItemRefs = workItems ? workItems.split(" ").map((id) => ({ id: id.trim() })) : [];
 
@@ -182,13 +183,14 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.create_branch,
     "Create a new branch in the repository.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the branch will be created."),
       branchName: z.string().describe("The name of the new branch to create, e.g., 'feature-branch'."),
       sourceBranchName: z.string().optional().default("main").describe("The name of the source branch to create the new branch from. Defaults to 'main'."),
       sourceCommitId: z.string().optional().describe("The commit ID to create the branch from. If not provided, uses the latest commit of the source branch."),
     },
-    async ({ repositoryId, branchName, sourceBranchName, sourceCommitId }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, branchName, sourceBranchName, sourceCommitId }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
 
       let commitId = sourceCommitId;
@@ -275,6 +277,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.update_pull_request,
     "Update a Pull Request by ID with specified fields, including setting autocomplete with various completion options.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the pull request exists."),
       pullRequestId: z.number().describe("The ID of the pull request to update."),
       title: z.string().optional().describe("The new title for the pull request."),
@@ -291,8 +294,8 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       transitionWorkItems: z.boolean().optional().default(true).describe("Whether to transition associated work items to the next state when the pull request autocompletes. Defaults to true."),
       bypassReason: z.string().optional().describe("Reason for bypassing branch policies. When provided, branch policies will be automatically bypassed during autocompletion."),
     },
-    async ({ repositoryId, pullRequestId, title, description, isDraft, targetRefName, status, autoComplete, mergeStrategy, deleteSourceBranch, transitionWorkItems, bypassReason }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, pullRequestId, title, description, isDraft, targetRefName, status, autoComplete, mergeStrategy, deleteSourceBranch, transitionWorkItems, bypassReason }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
 
       // Build update object with only provided fields
@@ -354,13 +357,14 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.update_pull_request_reviewers,
     "Add or remove reviewers for an existing pull request.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the pull request exists."),
       pullRequestId: z.number().describe("The ID of the pull request to update."),
       reviewerIds: z.array(z.string()).describe("List of reviewer ids to add or remove from the pull request."),
       action: z.enum(["add", "remove"]).describe("Action to perform on the reviewers. Can be 'add' or 'remove'."),
     },
-    async ({ repositoryId, pullRequestId, reviewerIds, action }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, pullRequestId, reviewerIds, action }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
 
       let updatedPullRequest;
@@ -399,13 +403,14 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.list_repos_by_project,
     "Retrieve a list of repositories for a given project",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       top: z.number().default(100).describe("The maximum number of repositories to return."),
       skip: z.number().default(0).describe("The number of repositories to skip. Defaults to 0."),
       repoNameFilter: z.string().optional().describe("Optional filter to search for repositories by name. If provided, only repositories with names containing this string will be returned."),
     },
-    async ({ project, top, skip, repoNameFilter }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, top, skip, repoNameFilter }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
       const repositories = await gitApi.getRepositories(project, false, false, false);
 
@@ -434,6 +439,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.list_pull_requests_by_repo_or_project,
     "Retrieve a list of pull requests for a given repository. Either repositoryId or project must be provided.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().optional().describe("The ID of the repository where the pull requests are located."),
       project: z.string().optional().describe("The ID of the project where the pull requests are located."),
       top: z.number().default(100).describe("The maximum number of pull requests to return."),
@@ -452,8 +458,8 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       sourceRefName: z.string().optional().describe("Filter pull requests from this source branch (e.g., 'refs/heads/feature-branch')."),
       targetRefName: z.string().optional().describe("Filter pull requests into this target branch (e.g., 'refs/heads/main')."),
     },
-    async ({ repositoryId, project, top, skip, created_by_me, created_by_user, i_am_reviewer, user_is_reviewer, status, sourceRefName, targetRefName }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, project, top, skip, created_by_me, created_by_user, i_am_reviewer, user_is_reviewer, status, sourceRefName, targetRefName }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
 
       // Build the search criteria
@@ -578,6 +584,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.list_pull_request_threads,
     "Retrieve a list of comment threads for a pull request.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the pull request is located."),
       pullRequestId: z.number().describe("The ID of the pull request for which to retrieve threads."),
       project: z.string().optional().describe("Project ID or project name (optional)"),
@@ -587,8 +594,8 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       skip: z.number().default(0).describe("The number of threads to skip."),
       fullResponse: z.boolean().optional().default(false).describe("Return full thread JSON response instead of trimmed data."),
     },
-    async ({ repositoryId, pullRequestId, project, iteration, baseIteration, top, skip, fullResponse }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, pullRequestId, project, iteration, baseIteration, top, skip, fullResponse }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
 
       const threads = await gitApi.getThreads(repositoryId, pullRequestId, project, iteration, baseIteration);
@@ -614,6 +621,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.list_pull_request_thread_comments,
     "Retrieve a list of comments in a pull request thread.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the pull request is located."),
       pullRequestId: z.number().describe("The ID of the pull request for which to retrieve thread comments."),
       threadId: z.number().describe("The ID of the thread for which to retrieve comments."),
@@ -622,8 +630,8 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       skip: z.number().default(0).describe("The number of comments to skip."),
       fullResponse: z.boolean().optional().default(false).describe("Return full comment JSON response instead of trimmed data."),
     },
-    async ({ repositoryId, pullRequestId, threadId, project, top, skip, fullResponse }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, pullRequestId, threadId, project, top, skip, fullResponse }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
 
       // Get thread comments - GitApi uses getComments for retrieving comments from a specific thread
@@ -650,12 +658,13 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.list_branches_by_repo,
     "Retrieve a list of branches for a given repository.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the branches are located."),
       top: z.number().default(100).describe("The maximum number of branches to return. Defaults to 100."),
       filterContains: z.string().optional().describe("Filter to find branches that contain this string in their name."),
     },
-    async ({ repositoryId, top, filterContains }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, top, filterContains }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
       const branches = await gitApi.getRefs(repositoryId, undefined, "heads/", undefined, undefined, undefined, undefined, undefined, filterContains);
 
@@ -671,12 +680,13 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.list_my_branches_by_repo,
     "Retrieve a list of my branches for a given repository Id.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the branches are located."),
       top: z.number().default(100).describe("The maximum number of branches to return."),
       filterContains: z.string().optional().describe("Filter to find branches that contain this string in their name."),
     },
-    async ({ repositoryId, top, filterContains }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, top, filterContains }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
       const branches = await gitApi.getRefs(repositoryId, undefined, "heads/", undefined, undefined, true, undefined, undefined, filterContains);
 
@@ -692,11 +702,12 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.get_repo_by_name_or_id,
     "Get the repository by project and repository name or ID.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project name or ID where the repository is located."),
       repositoryNameOrId: z.string().describe("Repository name or ID."),
     },
-    async ({ project, repositoryNameOrId }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, repositoryNameOrId }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
       const repositories = await gitApi.getRepositories(project);
 
@@ -716,11 +727,12 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.get_branch_by_name,
     "Get a branch by its name.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the branch is located."),
       branchName: z.string().describe("The name of the branch to retrieve, e.g., 'main' or 'feature-branch'."),
     },
-    async ({ repositoryId, branchName }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, branchName }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
       const branches = await gitApi.getRefs(repositoryId, undefined, "heads/", false, false, undefined, false, undefined, branchName);
       const branch = branches.find((branch) => branch.name === `refs/heads/${branchName}` || branch.name === branchName);
@@ -745,12 +757,13 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.get_pull_request_by_id,
     "Get a pull request by its ID.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the pull request is located."),
       pullRequestId: z.number().describe("The ID of the pull request to retrieve."),
       includeWorkItemRefs: z.boolean().optional().default(false).describe("Whether to reference work items associated with the pull request."),
     },
-    async ({ repositoryId, pullRequestId, includeWorkItemRefs }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, pullRequestId, includeWorkItemRefs }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
       const pullRequest = await gitApi.getPullRequest(repositoryId, pullRequestId, undefined, undefined, undefined, undefined, undefined, includeWorkItemRefs);
       return {
@@ -763,6 +776,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.reply_to_comment,
     "Replies to a specific comment on a pull request.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the pull request is located."),
       pullRequestId: z.number().describe("The ID of the pull request where the comment thread exists."),
       threadId: z.number().describe("The ID of the thread to which the comment will be added."),
@@ -770,8 +784,8 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       project: z.string().optional().describe("Project ID or project name (optional)"),
       fullResponse: z.boolean().optional().default(false).describe("Return full comment JSON response instead of a simple confirmation message."),
     },
-    async ({ repositoryId, pullRequestId, threadId, content, project, fullResponse }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, pullRequestId, threadId, content, project, fullResponse }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
       const comment = await gitApi.createComment({ content }, repositoryId, pullRequestId, threadId, project);
 
@@ -799,6 +813,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.create_pull_request_thread,
     "Creates a new comment thread on a pull request.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the pull request is located."),
       pullRequestId: z.number().describe("The ID of the pull request where the comment thread exists."),
       content: z.string().describe("The content of the comment to be added."),
@@ -829,8 +844,8 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
           "Position of last character of the thread's span in right file. The character offset of a thread's position inside of a line. Must only be set if rightFileEndLine is also specified. (optional)"
         ),
     },
-    async ({ repositoryId, pullRequestId, content, project, filePath, status, rightFileStartLine, rightFileStartOffset, rightFileEndLine, rightFileEndOffset }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, pullRequestId, content, project, filePath, status, rightFileStartLine, rightFileStartOffset, rightFileEndLine, rightFileEndOffset }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
 
       const normalizedFilePath = filePath && !filePath.startsWith("/") ? `/${filePath}` : filePath;
@@ -891,13 +906,14 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.resolve_comment,
     "Resolves a specific comment thread on a pull request.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       repositoryId: z.string().describe("The ID of the repository where the pull request is located."),
       pullRequestId: z.number().describe("The ID of the pull request where the comment thread exists."),
       threadId: z.number().describe("The ID of the thread to be resolved."),
       fullResponse: z.boolean().optional().default(false).describe("Return full thread JSON response instead of a simple confirmation message."),
     },
-    async ({ repositoryId, pullRequestId, threadId, fullResponse }) => {
-      const connection = await connectionProvider();
+    async ({ org, repositoryId, pullRequestId, threadId, fullResponse }) => {
+      const connection = await connectionProvider(org);
       const gitApi = await connection.getGitApi();
       const thread = await gitApi.updateThread(
         { status: 2 }, // 2 corresponds to "Resolved" status
@@ -932,6 +948,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.search_commits,
     "Searches for commits in a repository",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project name or ID"),
       repository: z.string().describe("Repository name or ID"),
       fromCommit: z.string().optional().describe("Starting commit ID"),
@@ -947,9 +964,9 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       includeLinks: z.boolean().optional().default(false).describe("Include commit links"),
       includeWorkItems: z.boolean().optional().default(false).describe("Include associated work items"),
     },
-    async ({ project, repository, fromCommit, toCommit, version, versionType, skip, top, includeLinks, includeWorkItems }) => {
+    async ({ org, project, repository, fromCommit, toCommit, version, versionType, skip, top, includeLinks, includeWorkItems }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const gitApi = await connection.getGitApi();
 
         const searchCriteria: GitQueryCommitsCriteria = {
@@ -998,6 +1015,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     REPO_TOOLS.list_pull_requests_by_commits,
     "Lists pull requests by commit IDs to find which pull requests contain specific commits",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("Project name or ID"),
       repository: z.string().describe("Repository name or ID"),
       commits: z.array(z.string()).describe("Array of commit IDs to query for"),
@@ -1007,9 +1025,9 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
         .default(GitPullRequestQueryType[GitPullRequestQueryType.LastMergeCommit])
         .describe("Type of query to perform"),
     },
-    async ({ project, repository, commits, queryType }) => {
+    async ({ org, project, repository, commits, queryType }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const gitApi = await connection.getGitApi();
 
         const query: GitPullRequestQuery = {

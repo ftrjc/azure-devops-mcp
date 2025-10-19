@@ -61,16 +61,27 @@ function getLinkTypeFromName(name: string) {
   }
 }
 
-function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string) {
+function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: (org?: string) => Promise<WebApi>, userAgentProvider: () => string, authHeaderProvider?: (req?: unknown) => Promise<string>) {
+  const getAuthHeader = async () => {
+    if (authHeaderProvider) {
+      try {
+        return await authHeaderProvider();
+      } catch {
+        // fall back to generated bearer
+      }
+    }
+    return `Bearer ${await tokenProvider()}`;
+  };
   server.tool(
     WORKITEM_TOOLS.list_backlogs,
     "Revieve a list of backlogs for a given project and team.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       team: z.string().describe("The name or ID of the Azure DevOps team."),
     },
-    async ({ project, team }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, team }) => {
+      const connection = await connectionProvider(org);
       const workApi = await connection.getWorkApi();
       const teamContext = { project, team };
       const backlogs = await workApi.getBacklogs(teamContext);
@@ -85,12 +96,13 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.list_backlog_work_items,
     "Retrieve a list of backlogs of for a given project, team, and backlog category",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       team: z.string().describe("The name or ID of the Azure DevOps team."),
       backlogId: z.string().describe("The ID of the backlog category to retrieve work items from."),
     },
-    async ({ project, team, backlogId }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, team, backlogId }) => {
+      const connection = await connectionProvider(org);
       const workApi = await connection.getWorkApi();
       const teamContext = { project, team };
 
@@ -106,13 +118,14 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.my_work_items,
     "Retrieve a list of work items relevent to the authenticated user.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       type: z.enum(["assignedtome", "myactivity"]).default("assignedtome").describe("The type of work items to retrieve. Defaults to 'assignedtome'."),
       top: z.number().default(50).describe("The maximum number of work items to return. Defaults to 50."),
       includeCompleted: z.boolean().default(false).describe("Whether to include completed work items. Defaults to false."),
     },
-    async ({ project, type, top, includeCompleted }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, type, top, includeCompleted }) => {
+      const connection = await connectionProvider(org);
       const workApi = await connection.getWorkApi();
 
       const workItems = await workApi.getPredefinedQueryResults(project, type, top, includeCompleted);
@@ -127,12 +140,13 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.get_work_items_batch_by_ids,
     "Retrieve list of work items by IDs in batch.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       ids: z.array(z.number()).describe("The IDs of the work items to retrieve."),
       fields: z.array(z.string()).optional().describe("Optional list of fields to include in the response. If not provided, a hardcoded default set of fields will be used."),
     },
-    async ({ project, ids, fields }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, ids, fields }) => {
+      const connection = await connectionProvider(org);
       const workItemApi = await connection.getWorkItemTrackingApi();
       const defaultFields = ["System.Id", "System.WorkItemType", "System.Title", "System.State", "System.Parent", "System.Tags", "Microsoft.VSTS.Common.StackRank", "System.AssignedTo"];
 
@@ -179,6 +193,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.get_work_item,
     "Get a single work item by ID.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       id: z.number().describe("The ID of the work item to retrieve."),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       fields: z.array(z.string()).optional().describe("Optional list of fields to include in the response. If not provided, all fields will be returned."),
@@ -189,8 +204,8 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
         .optional()
         .describe("Expand options include 'all', 'fields', 'links', 'none', and 'relations'. Relations can be used to get child workitems. Defaults to 'none'."),
     },
-    async ({ id, project, fields, asOf, expand }) => {
-      const connection = await connectionProvider();
+    async ({ org, id, project, fields, asOf, expand }) => {
+      const connection = await connectionProvider(org);
       const workItemApi = await connection.getWorkItemTrackingApi();
       const workItem = await workItemApi.getWorkItem(id, fields, asOf, expand as unknown as WorkItemExpand, project);
       return {
@@ -203,12 +218,13 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.list_work_item_comments,
     "Retrieve list of comments for a work item by ID.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       workItemId: z.number().describe("The ID of the work item to retrieve comments for."),
       top: z.number().default(50).describe("Optional number of comments to retrieve. Defaults to all comments."),
     },
-    async ({ project, workItemId, top }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, workItemId, top }) => {
+      const connection = await connectionProvider(org);
       const workItemApi = await connection.getWorkItemTrackingApi();
       const comments = await workItemApi.getComments(project, workItemId, top);
 
@@ -222,13 +238,14 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.add_work_item_comment,
     "Add comment to a work item by ID.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       workItemId: z.number().describe("The ID of the work item to add a comment to."),
       comment: z.string().describe("The text of the comment to add to the work item."),
       format: z.enum(["markdown", "html"]).optional().default("html"),
     },
-    async ({ project, workItemId, comment, format }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, workItemId, comment, format }) => {
+      const connection = await connectionProvider(org);
 
       const orgUrl = connection.serverUrl;
       const accessToken = await tokenProvider();
@@ -241,7 +258,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       const response = await fetch(`${orgUrl}/${project}/_apis/wit/workItems/${workItemId}/comments?format=${formatParameter}&api-version=${markdownCommentsApiVersion}`, {
         method: "POST",
         headers: {
-          "Authorization": `Bearer ${accessToken}`,
+          "Authorization": await getAuthHeader(),
           "Content-Type": "application/json",
           "User-Agent": userAgentProvider(),
         },
@@ -264,6 +281,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.add_child_work_items,
     "Create one or many child work items from a parent by work item type and parent id.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       parentId: z.number().describe("The ID of the parent work item to create a child work item under."),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       workItemType: z.string().describe("The type of the child work item to create."),
@@ -277,9 +295,9 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
         })
       ),
     },
-    async ({ parentId, project, workItemType, items }) => {
+    async ({ org, parentId, project, workItemType, items }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const orgUrl = connection.serverUrl;
         const accessToken = await tokenProvider();
 
@@ -367,7 +385,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
         const response = await fetch(`${orgUrl}/_apis/wit/$batch?api-version=${batchApiVersion}`, {
           method: "PATCH",
           headers: {
-            "Authorization": `Bearer ${accessToken}`,
+            "Authorization": await getAuthHeader(),
             "Content-Type": "application/json",
             "User-Agent": userAgentProvider(),
           },
@@ -398,15 +416,16 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.link_work_item_to_pull_request,
     "Link a single work item to an existing pull request.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       projectId: z.string().describe("The project ID of the Azure DevOps project (note: project name is not valid)."),
       repositoryId: z.string().describe("The ID of the repository containing the pull request. Do not use the repository name here, use the ID instead."),
       pullRequestId: z.number().describe("The ID of the pull request to link to."),
       workItemId: z.number().describe("The ID of the work item to link to the pull request."),
       pullRequestProjectId: z.string().optional().describe("The project ID containing the pull request. If not provided, defaults to the work item's project ID (for same-project linking)."),
     },
-    async ({ projectId, repositoryId, pullRequestId, workItemId, pullRequestProjectId }) => {
+    async ({ org, projectId, repositoryId, pullRequestId, workItemId, pullRequestProjectId }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const workItemTrackingApi = await connection.getWorkItemTrackingApi();
 
         // Create artifact link relation using vstfs format
@@ -468,12 +487,13 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.get_work_items_for_iteration,
     "Retrieve a list of work items for a specified iteration.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       team: z.string().optional().describe("The name or ID of the Azure DevOps team. If not provided, the default team will be used."),
       iterationId: z.string().describe("The ID of the iteration to retrieve work items for."),
     },
-    async ({ project, team, iterationId }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, team, iterationId }) => {
+      const connection = await connectionProvider(org);
       const workApi = await connection.getWorkApi();
 
       //get the work items for the current iteration
@@ -489,6 +509,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.update_work_item,
     "Update a work item by ID with specified fields.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       id: z.number().describe("The ID of the work item to update."),
       updates: z
         .array(
@@ -505,8 +526,8 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
         )
         .describe("An array of field updates to apply to the work item."),
     },
-    async ({ id, updates }) => {
-      const connection = await connectionProvider();
+    async ({ org, id, updates }) => {
+      const connection = await connectionProvider(org);
       const workItemApi = await connection.getWorkItemTrackingApi();
 
       // Convert operation names to lowercase for API
@@ -527,11 +548,12 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.get_work_item_type,
     "Get a specific work item type.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       workItemType: z.string().describe("The name of the work item type to retrieve."),
     },
-    async ({ project, workItemType }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, workItemType }) => {
+      const connection = await connectionProvider(org);
       const workItemApi = await connection.getWorkItemTrackingApi();
 
       const workItemTypeInfo = await workItemApi.getWorkItemType(project, workItemType);
@@ -546,6 +568,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.create_work_item,
     "Create a new work item in a specified project and work item type.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       workItemType: z.string().describe("The type of work item to create, e.g., 'Task', 'Bug', etc."),
       fields: z
@@ -558,9 +581,9 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
         )
         .describe("A record of field names and values to set on the new work item. Each fild is the field name and each value is the corresponding value to set for that field."),
     },
-    async ({ project, workItemType, fields }) => {
+    async ({ org, project, workItemType, fields }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const workItemApi = await connection.getWorkItemTrackingApi();
 
         const document = fields.map(({ name, value, format }) => ({
@@ -606,6 +629,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.get_query,
     "Get a query by its ID or path.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       query: z.string().describe("The ID or path of the query to retrieve."),
       expand: z
@@ -616,8 +640,8 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       includeDeleted: z.boolean().default(false).describe("Whether to include deleted items in the query results. Defaults to false."),
       useIsoDateFormat: z.boolean().default(false).describe("Whether to use ISO date format in the response. Defaults to false."),
     },
-    async ({ project, query, expand, depth, includeDeleted, useIsoDateFormat }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, query, expand, depth, includeDeleted, useIsoDateFormat }) => {
+      const connection = await connectionProvider(org);
       const workItemApi = await connection.getWorkItemTrackingApi();
 
       const queryDetails = await workItemApi.getQuery(project, query, safeEnumConvert(QueryExpand, expand), depth, includeDeleted, useIsoDateFormat);
@@ -632,14 +656,15 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.get_query_results_by_id,
     "Retrieve the results of a work item query given the query ID.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       id: z.string().describe("The ID of the query to retrieve results for."),
       project: z.string().optional().describe("The name or ID of the Azure DevOps project. If not provided, the default project will be used."),
       team: z.string().optional().describe("The name or ID of the Azure DevOps team. If not provided, the default team will be used."),
       timePrecision: z.boolean().optional().describe("Whether to include time precision in the results. Defaults to false."),
       top: z.number().default(50).describe("The maximum number of results to return. Defaults to 50."),
     },
-    async ({ id, project, team, timePrecision, top }) => {
-      const connection = await connectionProvider();
+    async ({ org, id, project, team, timePrecision, top }) => {
+      const connection = await connectionProvider(org);
       const workItemApi = await connection.getWorkItemTrackingApi();
       const teamContext = { project, team };
       const queryResult = await workItemApi.queryById(id, teamContext, timePrecision, top);
@@ -654,6 +679,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.update_work_items_batch,
     "Update work items in batch",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       updates: z
         .array(
           z.object({
@@ -666,8 +692,8 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
         )
         .describe("An array of updates to apply to work items. Each update should include the operation (op), work item ID (id), field path (path), and new value (value)."),
     },
-    async ({ updates }) => {
-      const connection = await connectionProvider();
+    async ({ org, updates }) => {
+      const connection = await connectionProvider(org);
       const orgUrl = connection.serverUrl;
       const accessToken = await tokenProvider();
 
@@ -706,7 +732,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       const response = await fetch(`${orgUrl}/_apis/wit/$batch?api-version=${batchApiVersion}`, {
         method: "PATCH",
         headers: {
-          "Authorization": `Bearer ${accessToken}`,
+          "Authorization": await getAuthHeader(),
           "Content-Type": "application/json",
           "User-Agent": userAgentProvider(),
         },
@@ -729,6 +755,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.work_items_link,
     "Link work items together in batch.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       updates: z
         .array(
@@ -746,8 +773,8 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
         )
         .describe(""),
     },
-    async ({ project, updates }) => {
-      const connection = await connectionProvider();
+    async ({ org, project, updates }) => {
+      const connection = await connectionProvider(org);
       const orgUrl = connection.serverUrl;
       const accessToken = await tokenProvider();
 
@@ -778,7 +805,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       const response = await fetch(`${orgUrl}/_apis/wit/$batch?api-version=${batchApiVersion}`, {
         method: "PATCH",
         headers: {
-          "Authorization": `Bearer ${accessToken}`,
+          "Authorization": await getAuthHeader(),
           "Content-Type": "application/json",
           "User-Agent": userAgentProvider(),
         },
@@ -801,6 +828,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.work_item_unlink,
     "Remove one or many links from a single work item",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
       id: z.number().describe("The ID of the work item to remove the links from."),
       type: z
@@ -811,9 +839,9 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
         ),
       url: z.string().optional().describe("Optional URL to match for the link to remove. If not provided, all links of the specified type will be removed."),
     },
-    async ({ project, id, type, url }) => {
+    async ({ org, project, id, type, url }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const workItemApi = await connection.getWorkItemTrackingApi();
         const workItem = await workItemApi.getWorkItem(id, undefined, undefined, WorkItemExpand.Relations, project);
         const relations: WorkItemRelation[] = workItem.relations ?? [];
@@ -880,6 +908,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     WORKITEM_TOOLS.add_artifact_link,
     "Add artifact links (repository, branch, commit, builds) to work items. You can either provide the full vstfs URI or the individual components to build it automatically.",
     {
+      org: z.string().optional().describe("Optional org/collection to use; falls back to default"),
       workItemId: z.number().describe("The ID of the work item to add the artifact link to."),
       project: z.string().describe("The name or ID of the Azure DevOps project."),
 
@@ -915,9 +944,9 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
         .describe("Type of artifact link, defaults to 'Branch'. This determines both the link type and how to build the VSTFS URI from individual components."),
       comment: z.string().optional().describe("Comment to include with the artifact link."),
     },
-    async ({ workItemId, project, artifactUri, projectId, repositoryId, branchName, commitId, pullRequestId, buildId, linkType, comment }) => {
+    async ({ org, workItemId, project, artifactUri, projectId, repositoryId, branchName, commitId, pullRequestId, buildId, linkType, comment }) => {
       try {
-        const connection = await connectionProvider();
+        const connection = await connectionProvider(org);
         const workItemTrackingApi = await connection.getWorkItemTrackingApi();
 
         let finalArtifactUri: string;
