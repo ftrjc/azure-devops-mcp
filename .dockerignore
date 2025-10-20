@@ -1,0 +1,29 @@
+# dependencies
+node_modules
+
+# build outputs
+dist
+coverage
+
+# vcs
+.git
+.gitignore
+
+# editor/project files
+.vscode
+.idea
+*.swp
+
+# OS
+*.DS_Store
+Thumbs.db
+
+# test and docs (not needed for runtime build)
+test
+docs
+coverage
+
+# npm cache and logs
+npm-debug.log*
+
+

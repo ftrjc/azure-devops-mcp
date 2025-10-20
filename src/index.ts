@@ -256,6 +256,15 @@ async function main() {
     })
   );
 
+  // Simple health endpoint for container probes
+  app.get("/health", async (_req: Request, res: Response) => {
+    try {
+      return res.status(200).json({ status: "ok" });
+    } catch {
+      return res.status(500).json({ status: "error" });
+    }
+  });
+
   // Always register Streamable HTTP endpoint for health checks and JSON request/response
   app.post("/mcp", async (req: Request, res: Response) => {
     const transport = new StreamableHTTPServerTransport({

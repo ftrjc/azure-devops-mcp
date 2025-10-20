@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-azure-devops
+  labels:
+    app: mcp-azure-devops
+    app.kubernetes.io/name: mcp-azure-devops
+    app.kubernetes.io/instance: mcp-azure-devops
+    app.kubernetes.io/component: server
+    app.kubernetes.io/part-of: mcp-servers
+    app.kubernetes.io/managed-by: oc
+    app.kubernetes.io/version: "2.2.1"
+  annotations:
+    app.openshift.io/vcs-uri: "https://github.com/ftrjc/azure-devops-mcp.git"
+    app.openshift.io/vcs-ref: "multi-tenant"
+spec:
+  # Start with zero replicas to avoid crashloop before args are set; the script scales later
+  replicas: 0
+  selector:
+    matchLabels:
+      app: mcp-azure-devops
+      app.kubernetes.io/name: mcp-azure-devops
+  template:
+    metadata:
+      labels:
+        app: mcp-azure-devops
+        app.kubernetes.io/name: mcp-azure-devops
+        app.kubernetes.io/instance: mcp-azure-devops
+        app.kubernetes.io/component: server
+        app.kubernetes.io/part-of: mcp-servers
+        app.kubernetes.io/managed-by: oc
+        app.kubernetes.io/version: "2.2.1"
+    spec:
+      containers:
+        - name: server
+          image: IMAGE_PLACEHOLDER
+          imagePullPolicy: IfNotPresent
+          args:
+            - "$(ADO_ORG)"
+            - "--transport"
+            - "streamable-http"
+            - "--bind"
+            - "0.0.0.0"
+            - "--authentication"
+            - "env"
+            - "--baseUrl"
+            - "https://azuredevops.ftr.com"
+            - "--domains"
+            - "all"
+          env:
+            - name: ADO_ORG
+              value: "<your-ado-org>"
+            - name: NODE_ENV
+              value: "production"
+            - name: PORT
+              value: "3000"
+          envFrom:
+            - configMapRef:
+                name: mcp-azure-devops-config
+                optional: true
+            - secretRef:
+                name: mcp-azure-credentials
+                optional: true
+          ports:
+            - containerPort: 3000
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+              httpHeaders:
+                - name: Accept
+                  value: application/json
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+              httpHeaders:
+                - name: Accept
+                  value: application/json
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+      securityContext:
+        runAsNonRoot: true
+

@@ -1,0 +1,14 @@
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: mcp-azure-devops
+  labels:
+    app: mcp-azure-devops
+    app.kubernetes.io/name: mcp-azure-devops
+    app.kubernetes.io/instance: mcp-azure-devops
+    app.kubernetes.io/part-of: mcp-servers
+    app.kubernetes.io/managed-by: oc
+spec:
+  lookupPolicy:
+    local: true
+

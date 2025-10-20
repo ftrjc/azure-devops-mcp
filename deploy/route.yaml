@@ -1,0 +1,20 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: mcp-azure-devops
+  labels:
+    app: mcp-azure-devops
+    app.kubernetes.io/name: mcp-azure-devops
+    app.kubernetes.io/instance: mcp-azure-devops
+    app.kubernetes.io/component: server
+    app.kubernetes.io/part-of: mcp-servers
+    app.kubernetes.io/managed-by: oc
+spec:
+  to:
+    kind: Service
+    name: mcp-azure-devops
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+

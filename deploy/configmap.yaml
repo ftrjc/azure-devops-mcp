@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-azure-devops-config
+  labels:
+    app: mcp-azure-devops
+    app.kubernetes.io/name: mcp-azure-devops
+    app.kubernetes.io/instance: mcp-azure-devops
+    app.kubernetes.io/part-of: mcp-servers
+    app.kubernetes.io/managed-by: oc
+data:
+  # Optional: allow only specific hosts/origins for DNS rebinding and CORS protection
+  # ALLOWED_HOST: "your-route.apps.cluster.example.com"
+  # ALLOWED_ORIGIN: "https://your-ui.example.com"
+  BASE_URL: "https://azuredevops.ftr.com"  # or your on-prem URL
+  # DOMAINS: "all"
+
